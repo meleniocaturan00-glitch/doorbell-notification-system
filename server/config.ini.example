@@ -1,0 +1,27 @@
+; Doorbell Notification System -- configuration
+; Copy this file to  config.ini  and fill in your own values.
+; config.ini is git-ignored, so your bot token never leaves your machine.
+
+[serial]
+; "auto" scans the USB ports and picks the first Arduino it finds.
+; Override with an explicit port if auto-detect guesses wrong:
+;   Windows -> COM3        Linux -> /dev/ttyUSB0      macOS -> /dev/cu.usbmodem1401
+port = auto
+baud = 9600
+
+[telegram]
+; Leave bot_token blank to run in "console only" mode -- the system still
+; logs presses and serves the dashboard, it just does not push to a phone.
+; See the README for how to get these two values from @BotFather.
+bot_token =
+chat_id   =
+
+[dashboard]
+; 0.0.0.0 makes the page reachable from other devices on the same WiFi.
+; Use 127.0.0.1 to keep it on this laptop only.
+host = 0.0.0.0
+port = 5000
+
+[alerts]
+; {count} = press number, {time} = local time, {date} = local date
+message = Someone is at the door! (press #{count} at {time})

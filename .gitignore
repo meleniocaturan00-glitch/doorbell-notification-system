@@ -1,0 +1,13 @@
+# never commit the bot token
+server/config.ini
+
+# runtime data
+server/doorbell.db
+server/doorbell.db-*
+server/logs/
+__pycache__/
+*.pyc
+
+# test build artifacts
+tests/harness
+tests/sketch.inc

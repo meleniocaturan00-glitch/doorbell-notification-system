@@ -1,0 +1,577 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Doorbell Notification System</title>
+<style>
+  :root{
+    /* Dark is the default. Every colour the page uses is a variable so the
+       light theme below only has to restate values, never selectors. */
+    --bg:#0f1115; --card:#181b22; --line:#262b35;
+    --fg:#e8eaf0; --muted:#9c9c9c;
+    --series-1:#338ced;
+    --grid:#303030; --axis:#474747;
+    --ok:#53c556; --bad:#eb6263;
+    --ok-bg:rgba(83,197,86,.13); --bad-bg:rgba(235,98,99,.13);
+    --dot-ok:#0aac23; --dot-bad:#dc3c3d;
+    --ring:#fbb315; --ring-bg:#241f12; --ring-ic:#3a2f12;
+    --ctl:#20242d; --ctl-hover:#3a4150; --tip:#232833;
+    --err-bg:rgba(220,60,61,.1); --err-line:rgba(220,60,61,.35); --err-fg:#f3a0a0;
+  }
+
+  /* Light theme. Every ink below was checked against white: body 18.4:1,
+     muted 6.0:1, delivered 5.4:1, failed 6.4:1, chart blue 5.7:1 — all above
+     the 4.5:1 needed for text. Worth offering: on a dark background, light
+     text smears for readers with cataracts or astigmatism, which is common
+     with age, so "dark mode is easier on the eyes" is not true for everyone. */
+  html[data-theme="light"]{
+    --bg:#ffffff; --card:#f7f8fa; --line:#e2e6eb;
+    --fg:#141413; --muted:#5a6472;
+    --series-1:#2563c9;
+    --grid:#e6e9ed; --axis:#c3c9d1;
+    --ok:#157a35; --bad:#b4282b;
+    --ok-bg:rgba(21,122,53,.10); --bad-bg:rgba(180,40,43,.10);
+    --dot-ok:#157a35; --dot-bad:#b4282b;
+    --ring:#8a5a00; --ring-bg:#fff6e3; --ring-ic:#fbe9c4;
+    --ctl:#edf0f3; --ctl-hover:#b9c2cc; --tip:#ffffff;
+    --err-bg:rgba(180,40,43,.07); --err-line:rgba(180,40,43,.30); --err-fg:#8d1f22;
+  }
+
+  /* Larger text, for anyone who wants it. Scales the type without changing
+     the layout: the grid columns are min-width based, so cards reflow. */
+  html[data-text="large"] body{font-size:17.5px;line-height:1.62}
+  html[data-text="large"] h1{font-size:25px}
+  html[data-text="large"] .stat .n{font-size:33px}
+  html[data-text="large"] .stat .n.sm{font-size:24px}
+  html[data-text="large"] .stat .k{font-size:13.5px}
+  html[data-text="large"] .live .t{font-size:22px}
+  html[data-text="large"] .live .s{font-size:15px}
+  html[data-text="large"] td{font-size:16px}
+  html[data-text="large"] th{font-size:12.5px}
+  html[data-text="large"] .cd .cap,
+  html[data-text="large"] .cdstate,
+  html[data-text="large"] .ev div{font-size:14.5px}
+  html[data-text="large"] .cdbtn,
+  html[data-text="large"] .btn{font-size:15px}
+
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--fg);
+       font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;
+       padding:24px 16px 48px}
+  .wrap{max-width:900px;margin:0 auto}
+  h1{font-size:22px;margin:0 0 2px;letter-spacing:-.2px}
+  .sub{color:var(--muted);font-size:13px;margin-bottom:20px}
+
+  .bar{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:18px;align-items:center}
+  .prefs{display:flex;gap:14px;flex-wrap:wrap;margin-left:auto;align-items:center}
+  .seg{display:flex;align-items:center;gap:7px}
+  .seg > span{font-size:12px;color:var(--muted)}
+  .seg .grp{display:flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}
+  .seg button{font-size:12.5px;color:var(--fg);background:var(--card);border:0;
+              padding:7px 13px;cursor:pointer;min-height:34px}
+  .seg button + button{border-left:1px solid var(--line)}
+  .seg button:hover{background:var(--ctl)}
+  .seg button[aria-pressed="true"]{background:var(--series-1);color:#fff;font-weight:600}
+  .pill{display:flex;align-items:center;gap:7px;background:var(--card);
+        border:1px solid var(--line);border-radius:999px;padding:7px 14px;font-size:13px}
+  .dot{width:8px;height:8px;border-radius:50%;flex:none}
+  .dot.on{background:var(--dot-ok)}
+  .dot.off{background:var(--dot-bad)}
+
+  /* ---- live state banner ---- */
+  .live{border-radius:14px;padding:18px 20px;margin-bottom:20px;
+        border:1px solid var(--line);background:var(--card);
+        display:flex;align-items:center;gap:16px}
+  .live .ic{width:44px;height:44px;border-radius:50%;flex:none;
+            display:grid;place-items:center;background:var(--ctl)}
+  .live .ic svg{width:22px;height:22px}
+  .live .t{font-size:19px;font-weight:600;letter-spacing:-.2px}
+  .live .s{color:var(--muted);font-size:13px;margin-top:1px}
+  .live.ring{border-color:var(--ring);background:var(--ring-bg)}
+  .live.ring .ic{background:var(--ring-ic)}
+  .live.ring .t{color:var(--ring)}
+  @media (prefers-reduced-motion: no-preference){
+    .live.ring .ic{animation:pulse 1.4s ease-out infinite}
+    @keyframes pulse{
+      from{box-shadow:0 0 0 0 rgba(251,179,21,.45)}
+      to{box-shadow:0 0 0 14px rgba(251,179,21,0)}
+    }
+  }
+
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));
+        gap:12px;margin-bottom:24px}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+  .stat .n{font-size:28px;font-weight:650;letter-spacing:-.5px;
+           white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .stat .n.sm{font-size:20px}
+  .stat .k{color:var(--muted);font-size:12px;text-transform:uppercase;
+           letter-spacing:.6px;margin-top:2px}
+  .meter{height:4px;border-radius:2px;background:var(--grid);margin-top:9px;overflow:hidden}
+  .meter i{display:block;height:100%;background:var(--series-1);border-radius:2px}
+
+  .head{display:flex;align-items:baseline;justify-content:space-between;
+        gap:12px;flex-wrap:wrap;margin:26px 0 10px}
+  .head h2{font-size:14px;margin:0;font-weight:600;letter-spacing:-.1px}
+  .links{display:flex;gap:8px}
+  .btn{font-size:12px;text-decoration:none;color:var(--fg);background:var(--card);
+       border:1px solid var(--line);border-radius:8px;padding:6px 12px}
+  .btn:hover{border-color:var(--ctl-hover)}
+
+  /* ---- chart ---- */
+  .chart{background:var(--card);border:1px solid var(--line);border-radius:12px;
+         padding:16px 16px 10px;position:relative}
+  .chart .cap{color:var(--muted);font-size:12px;margin-bottom:10px}
+  .plot{min-height:150px;position:relative}
+  .plot svg{display:block;width:100%;height:150px}
+  .plot .gl{stroke:var(--grid);stroke-width:1}
+  .plot .ax{stroke:var(--axis);stroke-width:1}
+  .plot text{fill:var(--muted);font-size:10.5px;
+             font-family:system-ui,sans-serif;font-variant-numeric:tabular-nums}
+  .plot .vlab{fill:var(--fg);font-size:10.5px;font-weight:600}
+  .plot rect.b{fill:var(--series-1)}
+  .plot rect.hit{fill:transparent}
+  .tip{position:absolute;pointer-events:none;opacity:0;transition:opacity .1s;
+       background:var(--tip);border:1px solid var(--line);border-radius:8px;
+       padding:6px 9px;font-size:12px;white-space:nowrap;z-index:4;
+       box-shadow:0 6px 18px rgba(0,0,0,.4)}
+  .tip b{display:block;font-size:13px}
+  .tip span{color:var(--muted)}
+
+  /* ---- ring lockout control ---- */
+  .cd{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+  .cd .cap{color:var(--muted);font-size:12.5px;margin:0 0 12px;max-width:62ch}
+  .cdrow{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+  .cdbtn{font-size:13px;color:var(--fg);background:var(--ctl);border:1px solid var(--line);
+         border-radius:8px;padding:8px 14px;cursor:pointer;min-height:36px}
+  .cdbtn:hover{border-color:var(--ctl-hover)}
+  .cdbtn[aria-pressed="true"]{background:var(--series-1);border-color:var(--series-1);
+         color:#fff;font-weight:600}
+  .cdcustom{display:flex;gap:8px;align-items:center;margin-left:auto}
+  .cdcustom label{font-size:12.5px;color:var(--muted)}
+  .cdcustom input{width:74px;background:var(--ctl);border:1px solid var(--line);
+         border-radius:8px;color:var(--fg);padding:8px 10px;font-size:13px;min-height:36px;
+         font-variant-numeric:tabular-nums}
+  .cdstate{margin-top:12px;font-size:12.5px;color:var(--muted);
+           display:flex;align-items:center;gap:7px}
+  .cdstate .dot{width:7px;height:7px}
+  .cdstate.warn{color:var(--ring)}
+
+  .scroll{overflow-x:auto}
+  table{width:100%;border-collapse:collapse;background:var(--card);
+        border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.6px;
+     color:var(--muted);padding:11px 14px;border-bottom:1px solid var(--line);font-weight:600}
+  td{padding:11px 14px;border-bottom:1px solid var(--line);font-size:14px}
+  tr:last-child td{border-bottom:none}
+  td.when{white-space:nowrap;font-variant-numeric:tabular-nums}
+  td.when .d{display:block;font-size:11px;color:var(--muted)}
+  .tag{font-size:11px;padding:3px 9px;border-radius:999px;font-weight:600;
+       display:inline-flex;align-items:center;gap:5px;letter-spacing:.3px}
+  .tag.ok{background:var(--ok-bg);color:var(--ok)}
+  .tag.bad{background:var(--bad-bg);color:var(--bad)}
+  .tag svg{width:11px;height:11px}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;
+        color:var(--muted)}
+  .empty{padding:36px 14px;text-align:center;color:var(--muted)}
+  .err{background:var(--err-bg);border:1px solid var(--err-line);
+       color:var(--err-fg);border-radius:10px;padding:11px 14px;font-size:13px;margin-bottom:18px}
+  .foot{color:var(--muted);font-size:12px;margin-top:20px}
+
+  .ev{background:var(--card);border:1px solid var(--line);border-radius:12px;
+      padding:4px 0;max-height:220px;overflow:auto}
+  .ev div{padding:7px 14px;font-size:12.5px;border-bottom:1px solid var(--line);
+          display:flex;gap:10px}
+  .ev div:last-child{border-bottom:none}
+  .ev .k{color:var(--ring);font-family:ui-monospace,monospace;flex:none;min-width:76px}
+  .ev .t{color:var(--muted);font-family:ui-monospace,monospace;flex:none}
+
+  /* On a phone the channel column would be clipped off the right edge, and it
+     repeats what the status pill already says, so drop it rather than scroll. */
+  @media (max-width:560px){
+    th:nth-child(4), td:nth-child(4){display:none}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Doorbell Notification System</h1>
+  <div class="sub">Arduino &rarr; USB serial &rarr; Python bridge &rarr; WiFi push</div>
+
+  <div id="err-slot"></div>
+  <div class="bar">
+    <div id="bar" style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"></div>
+    <div class="prefs">
+      <div class="seg">
+        <span id="lbl-theme">Theme</span>
+        <div class="grp" role="group" aria-labelledby="lbl-theme">
+          <button type="button" id="th-dark" aria-pressed="false">Dark</button>
+          <button type="button" id="th-light" aria-pressed="false">Light</button>
+        </div>
+      </div>
+      <div class="seg">
+        <span id="lbl-text">Text</span>
+        <div class="grp" role="group" aria-labelledby="lbl-text">
+          <button type="button" id="tx-normal" aria-pressed="false">Normal</button>
+          <button type="button" id="tx-large" aria-pressed="false">Larger</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="live" id="live"></div>
+  <div class="grid" id="stats"></div>
+
+  <div class="head"><h2>Ring lockout</h2></div>
+  <div class="cd">
+    <p class="cap">How long the doorbell ignores further presses after it rings.
+      <b>Off</b> means every press rings. A press that lands while the bell is
+      still sounding is always ignored, whatever this is set to &mdash; otherwise
+      one impatient visitor would send several notifications.</p>
+    <div class="cdrow">
+      <div class="cdrow" id="cdbtns" role="group" aria-label="Ring lockout presets"></div>
+      <form class="cdcustom" id="cdform">
+        <label for="cdnum">Custom</label>
+        <input type="number" id="cdnum" min="0" max="300" step="1" aria-label="Lockout in seconds">
+        <button type="submit" class="cdbtn">Apply</button>
+      </form>
+    </div>
+    <div class="cdstate" id="cdstate"></div>
+  </div>
+
+  <div class="head">
+    <h2>Presses &mdash; last 60 minutes</h2>
+  </div>
+  <div class="chart">
+    <div class="cap" id="chart-cap">Five-minute buckets. Updates as you press.</div>
+    <div class="plot" id="plot"></div>
+    <div class="tip" id="tip"></div>
+  </div>
+
+  <div class="head">
+    <h2>Doorbell presses</h2>
+    <div class="links">
+      <a class="btn" href="/export.csv">Download CSV</a>
+      <a class="btn" href="/log.txt" target="_blank" rel="noopener">View raw log</a>
+    </div>
+  </div>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>#</th><th>Time</th><th>Notification</th><th>Channel</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+
+  <div class="head"><h2>System events</h2></div>
+  <div class="ev" id="events"></div>
+
+  <div class="foot">Live &mdash; refreshes every 3 seconds.
+    Presses are recorded to <span class="mono">doorbell.db</span> and
+    <span class="mono">logs/doorbell.log</span>.</div>
+</div>
+
+<script>
+function esc(s){ return String(s==null?"":s)
+  .replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+  .replace(/"/g,"&quot;"); }
+function pad(n){ return String(n).padStart(2,"0"); }
+
+/* 12-hour clock. The database and the log file keep 24-hour timestamps,
+   which sort correctly; these are for reading only. */
+function ampm(h){ return h>=12 ? "PM" : "AM"; }
+function hour12(h){ h = h % 12; return h === 0 ? 12 : h; }
+function clock12(d){
+  if(!d || isNaN(d)) return "";
+  return hour12(d.getHours())+":"+pad(d.getMinutes())+":"+pad(d.getSeconds())
+       + " "+ampm(d.getHours());
+}
+function hm12(d){
+  if(!d || isNaN(d)) return "";
+  return hour12(d.getHours())+":"+pad(d.getMinutes())+" "+ampm(d.getHours());
+}
+function dayOf(d){
+  return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+}
+function isToday(d){ return !isNaN(d) && dayOf(d) === dayOf(new Date()); }
+
+var ICON_BELL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"'
+  + ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+  + '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>'
+  + '<path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>';
+var ICON_CHECK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"'
+  + ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+  + '<path d="M20 6 9 17l-5-5"/></svg>';
+var ICON_X = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"'
+  + ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+  + '<path d="M18 6 6 18M6 6l12 12"/></svg>';
+
+/* ---- appearance preferences ---------------------------------------
+   Saved per browser, because a theme is a property of the person reading,
+   not of the doorbell. localStorage can throw (private windows, blocked
+   cookies), so every access is guarded and the page still works without it. */
+function prefGet(k, fallback){
+  try{ return localStorage.getItem(k) || fallback; }catch(e){ return fallback; }
+}
+function prefSet(k, v){
+  try{ localStorage.setItem(k, v); }catch(e){ /* not fatal */ }
+}
+
+function applyPrefs(){
+  var systemLight = false;
+  try{ systemLight = window.matchMedia("(prefers-color-scheme: light)").matches; }
+  catch(e){ /* older browser */ }
+
+  var theme = prefGet("db-theme", systemLight ? "light" : "dark");
+  var text  = prefGet("db-text", "normal");
+
+  document.documentElement.setAttribute("data-theme", theme);
+  document.documentElement.setAttribute("data-text", text);
+
+  document.getElementById("th-dark").setAttribute("aria-pressed", theme === "dark");
+  document.getElementById("th-light").setAttribute("aria-pressed", theme === "light");
+  document.getElementById("tx-normal").setAttribute("aria-pressed", text === "normal");
+  document.getElementById("tx-large").setAttribute("aria-pressed", text === "large");
+}
+
+[["th-dark","db-theme","dark"], ["th-light","db-theme","light"],
+ ["tx-normal","db-text","normal"], ["tx-large","db-text","large"]]
+.forEach(function(p){
+  document.getElementById(p[0]).addEventListener("click", function(){
+    prefSet(p[1], p[2]);
+    applyPrefs();
+    if(lastData) renderChart(lastData.presses || []);   // re-measure after a size change
+  });
+});
+applyPrefs();
+
+/* ---- live banner ------------------------------------------------- */
+function renderLive(presses){
+  var el = document.getElementById("live");
+  if(!presses.length){
+    el.className = "live";
+    el.innerHTML = '<div class="ic" style="color:var(--muted)">'+ICON_BELL+'</div>'
+      + '<div><div class="t">Listening</div>'
+      + '<div class="s">No presses recorded yet. Press the button to test.</div></div>';
+    return;
+  }
+  var last = new Date(presses[0].ts_utc);
+  var ago = (Date.now() - last.getTime())/1000;
+  if(ago < 60){
+    el.className = "live ring";
+    el.innerHTML = '<div class="ic" style="color:var(--ring)">'+ICON_BELL+'</div>'
+      + '<div><div class="t">Someone is at the door</div>'
+      + '<div class="s">Pressed '+(ago<5?"just now":Math.round(ago)+" seconds ago")
+      + ' &middot; '+esc(clock12(last))+'</div></div>';
+  } else {
+    el.className = "live";
+    el.innerHTML = '<div class="ic" style="color:var(--muted)">'+ICON_BELL+'</div>'
+      + '<div><div class="t">Listening</div>'
+      + '<div class="s">Last press at '+esc(clock12(last))+'</div></div>';
+  }
+}
+
+/* ---- bar chart: presses per 5-minute bucket, last hour ------------ */
+function renderChart(presses){
+  var host = document.getElementById("plot");
+  var tip  = document.getElementById("tip");
+  var W = Math.max(host.clientWidth||320, 240), H = 150;
+  var mT = 18, mB = 22, mL = 22, mR = 6;
+
+  var now = Date.now();
+  var slot = 5*60*1000, N = 12;
+  var end = Math.ceil(now/slot)*slot;
+  var buckets = [];
+  for(var i=N-1;i>=0;i--){
+    var s = end - (i+1)*slot;
+    buckets.push({s:s, e:s+slot, n:0});
+  }
+  presses.forEach(function(p){
+    var t = new Date(p.ts_utc).getTime();
+    buckets.forEach(function(b){ if(t>=b.s && t<b.e) b.n++; });
+  });
+
+  var max = Math.max(1, ...buckets.map(function(b){return b.n;}));
+  var x0 = mL, x1 = W-mR, y0 = H-mB, y1 = mT;
+  var bw = (x1-x0)/N, gap = Math.min(6, bw*0.28);
+  var barW = Math.min(26, Math.max(3, bw-gap));   // thin marks, even on a wide screen
+  var yOf = function(v){ return y0 - (v/max)*(y0-y1); };
+
+  var ticks = max<=2 ? [0,max] : [0, Math.round(max/2), max];
+  var svg = '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Doorbell presses per '
+    + 'five-minute bucket over the last hour. Peak '+max+' in a bucket.">';
+  ticks.forEach(function(v){
+    var y = yOf(v);
+    svg += '<line class="gl" x1="'+x0+'" x2="'+x1+'" y1="'+y+'" y2="'+y+'"/>';
+    svg += '<text x="'+(x0-6)+'" y="'+(y+3.5)+'" text-anchor="end">'+v+'</text>';
+  });
+  svg += '<line class="ax" x1="'+x0+'" x2="'+x1+'" y1="'+y0+'" y2="'+y0+'"/>';
+
+  buckets.forEach(function(b,i){
+    var cx = x0 + i*bw + bw/2;
+    if(b.n>0){
+      var y = yOf(b.n), h = Math.max(3, y0-y);
+      svg += '<rect class="b" x="'+(cx-barW/2)+'" y="'+(y0-h)+'" width="'+barW
+          +'" height="'+h+'" rx="3"/>';
+      svg += '<text class="vlab" x="'+cx+'" y="'+(y0-h-5)+'" text-anchor="middle">'+b.n+'</text>';
+    }
+    if(i%3===0){
+      svg += '<text x="'+cx+'" y="'+(H-7)+'" text-anchor="middle">'
+           + esc(hm12(new Date(b.s)))+'</text>';
+    }
+    svg += '<rect class="hit" data-i="'+i+'" x="'+(x0+i*bw)+'" y="'+y1+'" width="'+bw
+        +'" height="'+(y0-y1)+'"/>';
+  });
+  svg += '</svg>';
+  host.innerHTML = svg;
+
+  host.querySelectorAll("rect.hit").forEach(function(r){
+    r.addEventListener("pointerenter", function(){
+      var b = buckets[+r.dataset.i];
+      tip.innerHTML = '<b>'+b.n+(b.n===1?' press':' presses')+'</b>'
+        + '<span>'+esc(hm12(new Date(b.s)))+' &ndash; '+esc(hm12(new Date(b.e)))+'</span>';
+      var box = host.getBoundingClientRect(), hb = r.getBoundingClientRect();
+      var left = hb.left-box.left+hb.width/2-60;
+      tip.style.left = Math.min(Math.max(2,left), box.width-124)+"px";
+      tip.style.top  = "4px";
+      tip.style.opacity = 1;
+    });
+    r.addEventListener("pointerleave", function(){ tip.style.opacity = 0; });
+  });
+}
+
+/* ---- ring lockout -------------------------------------------------- */
+var CD_PRESETS = [0, 5, 10, 30, 60];
+var cdPending = null;          // what we just asked for, until the board confirms
+
+function cdLabel(n){ return n === 0 ? "Off" : n + "s"; }
+
+function renderCooldown(st){
+  var cur = (st.cooldown_s == null) ? 0 : st.cooldown_s;
+  var box = document.getElementById("cdbtns");
+
+  if(box.dataset.built !== "1"){
+    box.innerHTML = CD_PRESETS.map(function(n){
+      return '<button type="button" class="cdbtn" data-s="'+n+'">'+esc(cdLabel(n))+'</button>';
+    }).join("");
+    box.dataset.built = "1";
+    box.querySelectorAll("button").forEach(function(b){
+      b.addEventListener("click", function(){ setCooldown(+b.dataset.s); });
+    });
+  }
+  box.querySelectorAll("button").forEach(function(b){
+    b.setAttribute("aria-pressed", (+b.dataset.s === cur) ? "true" : "false");
+  });
+
+  var num = document.getElementById("cdnum");
+  if(document.activeElement !== num) num.value = cur;
+
+  var el = document.getElementById("cdstate");
+  var confirmed = st.cooldown_confirmed;
+  if(cdPending !== null && confirmed !== cdPending){
+    el.className = "cdstate warn";
+    el.innerHTML = '<span class="dot" style="background:var(--ring)"></span>'
+      + 'Sending ' + esc(cdLabel(cdPending)) + ' to the board\u2026';
+  } else if(confirmed === cur){
+    cdPending = null;
+    el.className = "cdstate";
+    el.innerHTML = '<span class="dot on"></span>Board confirmed: '
+      + (cur === 0 ? 'no lockout, every press rings'
+                   : 'ignoring further presses for ' + esc(cur) + ' seconds');
+  } else {
+    el.className = "cdstate warn";
+    el.innerHTML = '<span class="dot" style="background:var(--ring)"></span>Saved as '
+      + esc(cdLabel(cur)) + ' \u2014 the board has not confirmed it yet'
+      + (st.connected ? '' : ' (it is disconnected; it will be sent on reconnect)');
+  }
+}
+
+async function setCooldown(seconds){
+  if(!(seconds >= 0 && seconds <= 300)) return;
+  cdPending = seconds;
+  try{
+    var r = await fetch("/api/cooldown", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({seconds: seconds})
+    });
+    if(!r.ok) cdPending = null;
+  }catch(e){ cdPending = null; }
+  poll();
+}
+
+document.getElementById("cdform").addEventListener("submit", function(e){
+  e.preventDefault();
+  var v = parseInt(document.getElementById("cdnum").value, 10);
+  if(!isNaN(v)) setCooldown(Math.max(0, Math.min(300, v)));
+});
+
+/* ---- the rest ----------------------------------------------------- */
+function stat(n,k,small,meter){
+  return '<div class="stat"><div class="n'+(small?' sm':'')+'">'+esc(n)+'</div>'
+       + '<div class="k">'+esc(k)+'</div>'
+       + (meter==null?'':'<div class="meter"><i style="width:'+meter+'%"></i></div>')
+       + '</div>';
+}
+
+function render(d){
+  var st = d.status, s = d.stats, presses = d.presses||[];
+
+  document.getElementById("bar").innerHTML =
+    '<span class="pill"><span class="dot '+(st.connected?"on":"off")+'"></span>'
+      + (st.connected ? "Arduino on "+esc(st.port) : "Arduino disconnected") + '</span>'
+  + '<span class="pill"><span class="dot '+(st.channel_ready?"on":"off")+'"></span>'
+      + esc(st.channel) + (st.channel_ready ? " ready" : " not configured") + '</span>'
+  + (st.last_line ? '<span class="pill mono">'+esc(st.last_line)+'</span>' : '');
+
+  document.getElementById("err-slot").innerHTML =
+    st.last_error ? '<div class="err">'+esc(st.last_error)+'</div>' : '';
+
+  renderLive(presses);
+  renderCooldown(st);
+
+  var delivered = s.total - s.failed;
+  var pct = s.total ? Math.round((delivered/s.total)*100) : 100;
+  document.getElementById("stats").innerHTML =
+    stat(s.today,"presses today")
+  + stat(s.total,"total presses")
+  + stat(delivered+" of "+s.total, "delivered", true, pct)
+  + stat(presses.length ? clock12(new Date(presses[0].ts_utc)) : "\u2014",
+         "last press", true);
+
+  renderChart(presses);
+
+  var rows = presses.map(function(p){
+    var when = new Date(p.ts_utc);
+    return '<tr><td class="mono">'+esc(p.device_count==null?p.id:p.device_count)+'</td>'
+    + '<td class="when">'+esc(clock12(when))
+      + (isToday(when) ? "" : '<span class="d">'+esc(dayOf(when))+'</span>')+'</td>'
+    + '<td>'+(p.notified
+        ? '<span class="tag ok">'+ICON_CHECK+'delivered</span>'
+        : '<span class="tag bad">'+ICON_X+'failed</span>'
+          + (p.detail ? ' <span class="mono">'+esc(p.detail)+'</span>' : ''))+'</td>'
+    + '<td class="mono">'+esc(p.channel||"\u2014")+'</td></tr>';
+  }).join("");
+  document.getElementById("rows").innerHTML = rows ||
+    '<tr><td colspan="4" class="empty">No presses recorded yet.<br>'
+    + 'Press the doorbell button to see it appear here.</td></tr>';
+
+  var evs = (d.events||[]).map(function(e){
+    var dt = new Date(e.ts_utc);
+    return '<div><span class="t">'+esc(clock12(dt))+'</span>'
+      + '<span class="k">'+esc(e.kind)+'</span>'
+      + '<span>'+esc(e.detail||"")+'</span></div>';
+  }).join("");
+  document.getElementById("events").innerHTML = evs ||
+    '<div style="color:var(--muted)">No system events recorded yet.</div>';
+}
+
+var lastData = null;
+async function poll(){
+  try{ lastData = await (await fetch("/api/state")).json(); render(lastData); }
+  catch(e){ /* server restarting -- next tick picks it up */ }
+}
+poll();
+setInterval(poll, 3000);
+window.addEventListener("resize", function(){ if(lastData) renderChart(lastData.presses||[]); });
+</script>
+</body>
+</html>
